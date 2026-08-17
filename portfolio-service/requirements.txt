@@ -1,0 +1,12 @@
+fastapi
+uvicorn
+sqlalchemy[asyncio]
+asyncpg
+bcrypt
+pydantic-settings
+redis
+aioredis
+python-jose
+httpx
+pytest
+requests

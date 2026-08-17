@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+nsepython
+redis
+pydantic-settings
+requests
+pandas
+sqlalchemy[asyncio]
+asyncpg

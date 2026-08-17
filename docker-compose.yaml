@@ -1,0 +1,202 @@
+version: '3.8'
+
+services:
+  db:
+    image: postgres:15
+    container_name: quicktrade_db
+    restart: always
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: quicktrade
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    container_name: quicktrade_redis
+    restart: always
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: quicktrade_rabbitmq
+    restart: always
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: user
+      RABBITMQ_DEFAULT_PASS: password
+
+  adminer:
+    image: adminer
+    container_name: quicktrade_adminer
+    restart: always
+    ports:
+      - "8080:8080"
+
+  log-server:
+    build: ./logs
+    container_name: quicktrade_log_server
+    restart: always
+    ports:
+      - "9999:9999/udp"
+    environment:
+      - LOG_SERVER_BIND_HOST=0.0.0.0
+      - LOG_SERVER_PORT=9999
+      - LOG_DIR=/app/logs
+    volumes:
+      - ./logs:/app/logs
+
+  api-gateway:
+    build: ./api-gateway
+    container_name: quicktrade_api_gateway
+    restart: always
+    ports:
+      - "8000:8000"
+    environment:
+      - PORT=8000
+      - REDIS_URL=redis://redis:6379/0
+      - JWT_SECRET=supersecretkey-change-me-in-production
+      - JWT_ALGORITHM=HS256
+      - GATEWAY_SECRET=my-shared-secret-key
+      - AUTH_SERVICE_URL=http://auth-service:8001
+      - MARKET_DATA_SERVICE_URL=http://market-data-service:8002
+      - ORDER_SERVICE_URL=http://order-service:8003
+      - PORTFOLIO_SERVICE_URL=http://portfolio-service:8006
+      - LOG_SERVER_HOST=log-server
+    depends_on:
+      - redis
+      - log-server
+
+  auth-service:
+    build: ./auth-service
+    container_name: quicktrade_auth_service
+    restart: always
+    ports:
+      - "8001:8001"
+    environment:
+      - PORT=8001
+      - DATABASE_URL=postgresql+asyncpg://user:password@db:5432/quicktrade
+      - REDIS_URL=redis://redis:6379/0
+      - JWT_SECRET=supersecretkey-change-me-in-production
+      - JWT_ALGORITHM=HS256
+      - GATEWAY_SECRET=my-shared-secret-key
+      - LOG_SERVER_HOST=log-server
+    depends_on:
+      - db
+      - redis
+      - log-server
+
+  market-data-service:
+    build: ./market-data-service
+    container_name: quicktrade_market_data_service
+    restart: always
+    ports:
+      - "8002:8002"
+    environment:
+      - PORT=8002
+      - REDIS_URL=redis://redis:6379/0
+      - GATEWAY_SECRET=my-shared-secret-key
+      - LOG_SERVER_HOST=log-server
+    depends_on:
+      - redis
+      - log-server
+
+  order-service:
+    build: ./order-service
+    container_name: quicktrade_order_service
+    restart: always
+    ports:
+      - "8003:8003"
+    environment:
+      - PORT=8003
+      - DATABASE_URL=postgresql+asyncpg://user:password@db:5432/quicktrade
+      - REDIS_URL=redis://redis:6379/0
+      - RABBITMQ_URL=amqp://user:password@rabbitmq:5672/
+      - JWT_SECRET=supersecretkey-change-me-in-production
+      - JWT_ALGORITHM=HS256
+      - GATEWAY_SECRET=my-shared-secret-key
+      - MARKET_DATA_SERVICE_URL=http://market-data-service:8002
+      - LOG_SERVER_HOST=log-server
+    depends_on:
+      - db
+      - redis
+      - rabbitmq
+      - log-server
+
+  execution-service:
+    build: ./execution-service
+    container_name: quicktrade_execution_service
+    restart: always
+    ports:
+      - "8004:8004"
+    environment:
+      - PORT=8004
+      - DATABASE_URL=postgresql+asyncpg://user:password@db:5432/quicktrade
+      - REDIS_URL=redis://redis:6379/0
+      - RABBITMQ_URL=amqp://user:password@rabbitmq:5672/
+      - JWT_SECRET=supersecretkey-change-me-in-production
+      - JWT_ALGORITHM=HS256
+      - MARKET_DATA_SERVICE_URL=http://market-data-service:8002
+      - BROKER_API_URL=http://mock-broker-service:8005/orders
+      - GATEWAY_SECRET=my-shared-secret-key
+      - LOG_SERVER_HOST=log-server
+    depends_on:
+      - db
+      - redis
+      - rabbitmq
+      - market-data-service
+      - mock-broker-service
+      - log-server
+
+  mock-broker-service:
+    build: ./mock-broker-service
+    container_name: quicktrade_mock_broker_service
+    restart: always
+    ports:
+      - "8005:8005"
+    environment:
+      - PORT=8005
+      - GATEWAY_SECRET=my-shared-secret-key
+      - LOG_SERVER_HOST=log-server
+    depends_on:
+      - log-server
+
+  portfolio-service:
+    build: ./portfolio-service
+    container_name: quicktrade_portfolio_service
+    restart: always
+    ports:
+      - "8006:8006"
+    environment:
+      - PORT=8006
+      - DATABASE_URL=postgresql+asyncpg://user:password@db:5432/quicktrade
+      - REDIS_URL=redis://redis:6379/0
+      - JWT_SECRET=supersecretkey-change-me-in-production
+      - JWT_ALGORITHM=HS256
+      - GATEWAY_SECRET=my-shared-secret-key
+      - LOG_SERVER_HOST=log-server
+    depends_on:
+      - db
+      - redis
+      - log-server
+
+  frontend:
+    build: ./frontend
+    container_name: quicktrade_frontend
+    restart: always
+    ports:
+      - "5173:5173"
+    depends_on:
+      - api-gateway
+
+volumes:
+  postgres_data:
+  redis_data:
